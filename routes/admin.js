@@ -36,6 +36,15 @@ router.post('/employees', requireAdmin, (req, res) => {
 });
 
 router.post('/employees/:id/deactivate', requireAdmin, (req, res) => {
+  const target = db.prepare(`SELECT * FROM employees WHERE id = ?`).get(req.params.id);
+  if (!target) return res.redirect('/admin/employees?error=' + encodeURIComponent('직원을 찾을 수 없습니다.'));
+
+  if (target.role === 'admin') {
+    return res.redirect('/admin/employees?error=' + encodeURIComponent(
+      `${target.display_name}님은 관리자 계정이라 바로 퇴사처리할 수 없습니다. 먼저 '정보수정'에서 권한을 '직원'으로 바꾼 뒤 다시 시도해주세요.`
+    ));
+  }
+
   db.prepare(`UPDATE employees SET active = 0 WHERE id = ?`).run(req.params.id);
   res.redirect('/admin/employees?success=' + encodeURIComponent('퇴사 처리되었습니다.'));
 });
@@ -138,10 +147,22 @@ router.post('/employees/:id/edit', requireAdmin, (req, res) => {
 
   const oldName = employee.name;
   const newName = name.trim();
+  const newRole = role === 'admin' ? 'admin' : 'employee';
+
+  // 마지막 남은 관리자를 직원으로 바꾸는 것 방지
+  if (employee.role === 'admin' && newRole === 'employee') {
+    const adminCount = db.prepare(`SELECT COUNT(*) c FROM employees WHERE role = 'admin' AND active = 1`).get().c;
+    if (adminCount <= 1) {
+      return res.render('admin/employee_edit', {
+        emp: req.session.employee, employee,
+        error: '마지막 남은 관리자입니다. 다른 직원을 먼저 관리자로 지정한 뒤 이 계정의 권한을 변경해주세요.',
+      });
+    }
+  }
 
   db.prepare(
     `UPDATE employees SET name = ?, birth_date = ?, hire_date = ?, department = ?, role = ? WHERE id = ?`
-  ).run(newName, birthDigits, hire_date, department || '', role === 'admin' ? 'admin' : 'employee', req.params.id);
+  ).run(newName, birthDigits, hire_date, department || '', newRole, req.params.id);
 
   // 이름이 바뀌었으면 기존 동명이인 그룹과 새 동명이인 그룹의 표시명을 모두 재계산
   recalcDisplayNames(oldName);
