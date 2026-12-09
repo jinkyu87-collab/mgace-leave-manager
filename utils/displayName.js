@@ -1,4 +1,4 @@
-const db = require('../db/database');
+const db = require('../lib/database');
 
 /**
  * 특정 이름을 가진 모든 직원의 display_name을 재계산한다.

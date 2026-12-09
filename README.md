@@ -57,3 +57,7 @@ node server.js
 
 - SQLite 파일(`db/leave.db`)에 데이터가 저장되므로, 배포 시 해당 파일이 위치한 디스크가 영구 보존되는 환경(예: Railway, Render의 persistent disk, 또는 자체 서버)을 사용하세요. Vercel 같은 서버리스 환경은 파일시스템이 휘발성이라 적합하지 않습니다.
 - `SESSION_SECRET`은 반드시 운영 환경에서 임의의 긴 문자열로 변경하세요.
+
+## 배포 시 주의 (Railway Volume)
+- Volume은 `/app/db` 에 마운트되어 해당 폴더 전체를 덮어씁니다. **`db/` 폴더에는 데이터 파일(leave.db)만 두고 코드 파일을 넣지 마세요.**
+- DB 연결 코드는 `lib/database.js` 에 있습니다.

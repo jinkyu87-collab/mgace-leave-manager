@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const db = require('../db/database');
+const db = require('../lib/database');
 
 router.get('/login', (req, res) => {
   if (req.session.employee) return res.redirect('/');

@@ -1,4 +1,4 @@
-const db = require('../db/database');
+const db = require('../lib/database');
 
 /**
  * 신청 처리 이력 1건 기록.

@@ -1,4 +1,4 @@
-const db = require('../db/database');
+const db = require('../lib/database');
 const dayjs = require('dayjs');
 const { annualLeaveEntitlement, currentLeaveYearStart, currentLeaveYearEnd } = require('./leaveCalculator');
 

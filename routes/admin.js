@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const db = require('../db/database');
+const db = require('../lib/database');
 const { requireAdmin } = require('../middleware/auth');
 const { recalcDisplayNames } = require('../utils/displayName');
 const { getBalance, getBalanceForDate } = require('../utils/balance');

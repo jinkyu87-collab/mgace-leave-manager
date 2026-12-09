@@ -1,6 +1,6 @@
 // 최초 관리자 계정 생성 스크립트
 // 사용법: node seed.js
-const db = require('./db/database');
+const db = require('./lib/database');
 const { recalcDisplayNames } = require('./utils/displayName');
 
 const name = process.env.SEED_ADMIN_NAME || '관리자';

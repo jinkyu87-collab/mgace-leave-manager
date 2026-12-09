@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const dayjs = require('dayjs');
-const db = require('../db/database');
+const db = require('../lib/database');
 const { requireLogin } = require('../middleware/auth');
 const { getBalance, getBalanceForDate } = require('../utils/balance');
 const { logEvent } = require('../utils/history');
