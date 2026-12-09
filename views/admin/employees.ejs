@@ -12,6 +12,7 @@
       <a href="/admin">대시보드</a>
       <a href="/admin/employees" class="active">직원관리</a>
       <a href="/admin/requests">연차승인</a>
+      <a href="/admin/history">신청이력</a>
       <a href="/admin/promotion">연차촉진</a>
     </nav>
     <div class="user">
@@ -63,7 +64,7 @@
       <h2>재직 인원 (<%= employees.length %>명)</h2>
       <table>
         <thead>
-          <tr><th>이름</th><th>부서</th><th>입사일</th><th>권한</th><th>잔여연차</th><th></th></tr>
+          <tr><th>이름</th><th>부서</th><th>입사일</th><th>권한</th><th>발생</th><th>일반사용</th><th>선사용</th><th>잔여</th><th></th></tr>
         </thead>
         <tbody>
           <% employees.forEach(e => { %>
@@ -72,7 +73,10 @@
             <td><%= e.department || '-' %></td>
             <td><%= e.hire_date %></td>
             <td><%= e.role === 'admin' ? '관리자' : '직원' %></td>
-            <td><%= e.balance.remaining %> / <%= e.balance.entitlement %>일</td>
+            <td><%= e.balance.entitlement %>일</td>
+            <td><%= e.balance.usedRegular %>일</td>
+            <td><% if (e.balance.advanceTotal > 0) { %><span style="color:var(--warn);font-weight:600;"><%= e.balance.advanceTotal %>일</span><% if (e.balance.carriedAdvance > 0) { %><br><span class="muted">이월 <%= e.balance.carriedAdvance %></span><% } %><% } else { %>-<% } %></td>
+            <td style="<%= e.balance.remaining < 0 ? 'color:var(--danger);font-weight:600;' : '' %>"><%= e.balance.remaining %>일</td>
             <td>
               <a href="/admin/employees/<%= e.id %>/edit" class="btn-sm btn-outline">정보수정</a>
               <a href="/admin/employees/<%= e.id %>/adjust" class="btn-sm btn-outline">연차조정</a>

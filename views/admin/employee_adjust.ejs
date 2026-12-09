@@ -12,6 +12,7 @@
       <a href="/admin">대시보드</a>
       <a href="/admin/employees" class="active">직원관리</a>
       <a href="/admin/requests">연차승인</a>
+      <a href="/admin/history">신청이력</a>
       <a href="/admin/promotion">연차촉진</a>
     </nav>
     <div class="user">
@@ -28,8 +29,9 @@
       <div class="grid">
         <div class="stat"><div class="num"><%= balance.legalEntitlement %></div><div class="label">법정 발생 연차</div></div>
         <div class="stat"><div class="num"><%= balance.adjustment %></div><div class="label">누적 조정값</div></div>
-        <div class="stat"><div class="num"><%= balance.used %></div><div class="label">사용</div></div>
-        <div class="stat"><div class="num" style="color:var(--success)"><%= balance.remaining %></div><div class="label">현재 잔여</div></div>
+        <div class="stat"><div class="num"><%= balance.usedRegular %></div><div class="label">일반 사용</div></div>
+        <div class="stat"><div class="num" style="color:var(--warn)"><%= balance.advanceTotal %></div><div class="label">선사용<% if (balance.carriedAdvance > 0) { %> (이월 <%= balance.carriedAdvance %> 포함)<% } %></div></div>
+        <div class="stat"><div class="num" style="color:<%= balance.remaining < 0 ? 'var(--danger)' : 'var(--success)' %>"><%= balance.remaining %></div><div class="label">현재 잔여</div></div>
       </div>
     </div>
 

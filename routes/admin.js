@@ -3,7 +3,8 @@ const router = express.Router();
 const db = require('../db/database');
 const { requireAdmin } = require('../middleware/auth');
 const { recalcDisplayNames } = require('../utils/displayName');
-const { getBalance } = require('../utils/balance');
+const { getBalance, getBalanceForDate } = require('../utils/balance');
+const { logEvent } = require('../utils/history');
 
 router.get('/', requireAdmin, (req, res) => {
   const pendingCount = db.prepare(`SELECT COUNT(*) c FROM leave_requests WHERE status='pending'`).get().c;
@@ -181,29 +182,125 @@ router.post('/employees/:id/edit', requireAdmin, (req, res) => {
 });
 
 // ---- 연차 신청 승인/반려 ----
+const round2 = n => Math.round(n * 100) / 100;
+const requestsUrl = (kind, msg, status) =>
+  `/admin/requests?${status ? `status=${status}&` : ''}${kind}=${encodeURIComponent(msg)}`;
+
 router.get('/requests', requireAdmin, (req, res) => {
   const status = req.query.status || 'pending';
   const requests = db.prepare(
-    `SELECT lr.*, e.display_name, e.department FROM leave_requests lr
+    `SELECT lr.*, e.display_name, e.department, e.hire_date FROM leave_requests lr
      JOIN employees e ON e.id = lr.employee_id
      WHERE lr.status = ?
-     ORDER BY lr.requested_at ASC`
+     ORDER BY lr.requested_at ASC, lr.id ASC`
   ).all(status);
-  res.render('admin/requests', { emp: req.session.employee, requests, status });
+
+  // 대기 중인 신청은 승인 판단에 필요한 현재 잔여/선사용 예정 일수를 같이 보여준다
+  if (status === 'pending') {
+    requests.forEach(r => {
+      const b = getBalanceForDate(r.employee_id, r.hire_date, r.start_date);
+      r.available = b.available;
+      r.remainingNow = b.remaining;
+      r.advanceIfApproved = round2(Math.max(0, r.days - b.available));
+    });
+  }
+  res.render('admin/requests', {
+    emp: req.session.employee, requests, status,
+    error: req.query.error || null, success: req.query.success || null,
+  });
 });
 
 router.post('/requests/:id/approve', requireAdmin, (req, res) => {
-  db.prepare(
-    `UPDATE leave_requests SET status='approved', processed_at=datetime('now'), processed_by=? WHERE id=?`
-  ).run(req.session.employee.id, req.params.id);
-  res.redirect('/admin/requests');
+  const admin = req.session.employee;
+  const r = db.prepare(
+    `SELECT lr.*, e.hire_date, e.display_name AS emp_name FROM leave_requests lr
+     JOIN employees e ON e.id = lr.employee_id WHERE lr.id = ?`
+  ).get(req.params.id);
+
+  if (!r || r.status !== 'pending') {
+    return res.redirect(requestsUrl('error', '이미 처리되었거나 존재하지 않는 신청입니다.'));
+  }
+
+  // 승인 시점의 잔여 기준으로 선사용 일수를 확정한다
+  const balance = getBalanceForDate(r.employee_id, r.hire_date, r.start_date);
+  let advanceDays = 0;
+  if (r.days > balance.available + 1e-9) {
+    if (!r.is_advance) {
+      return res.redirect(requestsUrl(
+        'error',
+        `${r.emp_name}님의 사용 가능 잔여(${balance.available}일)가 신청 일수(${r.days}일)보다 적어 승인할 수 없습니다. ` +
+        `선사용으로 다시 신청하도록 안내하거나 반려해주세요.`
+      ));
+    }
+    advanceDays = round2(r.days - balance.available);
+  }
+  const remainingAfter = round2(balance.remaining - r.days);
+
+  const approve = db.transaction(() => {
+    db.prepare(
+      `UPDATE leave_requests SET status='approved', processed_at=datetime('now'), processed_by=?, advance_days=? WHERE id=?`
+    ).run(admin.id, advanceDays, r.id);
+    logEvent({
+      requestId: r.id, employeeId: r.employee_id, action: 'approved', actor: admin,
+      days: r.days, advanceDays, remainingAfter,
+      note: advanceDays > 0 ? `선사용 ${advanceDays}일 포함 승인` : null,
+    });
+  });
+  approve();
+
+  const msg = advanceDays > 0
+    ? `${r.emp_name}님 신청을 승인했습니다. (선사용 ${advanceDays}일 포함)`
+    : `${r.emp_name}님 신청을 승인했습니다.`;
+  res.redirect(requestsUrl('success', msg));
 });
 
 router.post('/requests/:id/reject', requireAdmin, (req, res) => {
-  db.prepare(
-    `UPDATE leave_requests SET status='rejected', processed_at=datetime('now'), processed_by=?, reject_reason=? WHERE id=?`
-  ).run(req.session.employee.id, req.body.reject_reason || '', req.params.id);
-  res.redirect('/admin/requests');
+  const admin = req.session.employee;
+  const r = db.prepare(
+    `SELECT lr.*, e.display_name AS emp_name FROM leave_requests lr
+     JOIN employees e ON e.id = lr.employee_id WHERE lr.id = ?`
+  ).get(req.params.id);
+
+  if (!r || r.status !== 'pending') {
+    return res.redirect(requestsUrl('error', '이미 처리되었거나 존재하지 않는 신청입니다.'));
+  }
+
+  const reason = (req.body.reject_reason || '').trim();
+  const reject = db.transaction(() => {
+    db.prepare(
+      `UPDATE leave_requests SET status='rejected', processed_at=datetime('now'), processed_by=?, reject_reason=? WHERE id=?`
+    ).run(admin.id, reason, r.id);
+    logEvent({
+      requestId: r.id, employeeId: r.employee_id, action: 'rejected', actor: admin,
+      days: r.days, advanceDays: r.advance_days, note: reason || null,
+    });
+  });
+  reject();
+
+  res.redirect(requestsUrl('success', `${r.emp_name}님 신청을 반려했습니다.`));
+});
+
+// ---- 신청·승인·반려 이력 ----
+router.get('/history', requireAdmin, (req, res) => {
+  const employeeId = parseInt(req.query.employee_id, 10) || null;
+  const advanceOnly = req.query.advance === '1';
+
+  const history = db.prepare(
+    `SELECT h.*, e.display_name AS emp_name,
+            lr.start_date, lr.end_date, lr.leave_type, lr.detail, lr.is_advance, lr.reason
+     FROM leave_request_history h
+     JOIN leave_requests lr ON lr.id = h.request_id
+     JOIN employees e ON e.id = h.employee_id
+     WHERE (? IS NULL OR h.employee_id = ?)
+       AND (? = 0 OR lr.is_advance = 1)
+     ORDER BY h.id DESC
+     LIMIT 500`
+  ).all(employeeId, employeeId, advanceOnly ? 1 : 0);
+
+  const employees = db.prepare(`SELECT id, display_name, active FROM employees ORDER BY display_name`).all();
+  res.render('admin/history', {
+    emp: req.session.employee, history, employees, employeeId, advanceOnly,
+  });
 });
 
 module.exports = router;

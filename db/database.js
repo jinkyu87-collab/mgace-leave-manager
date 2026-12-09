@@ -71,5 +71,63 @@ function ensureColumn(table, column, definition) {
 }
 ensureColumn('leave_requests', 'leave_type', `TEXT NOT NULL DEFAULT 'full'`); // full | half | quarter | hourly
 ensureColumn('leave_requests', 'detail', `TEXT`); // 반차(오전/오후), 시차 시간범위 등 부가정보
+ensureColumn('leave_requests', 'is_advance', `INTEGER NOT NULL DEFAULT 0`); // 1 = 연차 선사용 신청
+ensureColumn('leave_requests', 'advance_days', `REAL NOT NULL DEFAULT 0`);  // 신청 일수 중 발생 연차를 초과해 선사용으로 처리되는 일수 (승인 시 확정)
+
+// 신청 → 승인/반려/취소 처리 이력 (감사용, 삭제하지 않음)
+db.exec(`
+CREATE TABLE IF NOT EXISTS leave_request_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_id INTEGER NOT NULL,
+  employee_id INTEGER NOT NULL,
+  action TEXT NOT NULL,             -- requested | approved | rejected | cancelled
+  actor_id INTEGER,
+  actor_name TEXT,
+  days REAL,
+  advance_days REAL NOT NULL DEFAULT 0,
+  remaining_after REAL,             -- 해당 처리 직후 잔여 연차 (승인 시 기록, 음수 = 선사용 초과)
+  note TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
+  FOREIGN KEY (request_id) REFERENCES leave_requests(id),
+  FOREIGN KEY (employee_id) REFERENCES employees(id)
+);
+CREATE INDEX IF NOT EXISTS idx_hist_request ON leave_request_history(request_id);
+CREATE INDEX IF NOT EXISTS idx_hist_employee ON leave_request_history(employee_id);
+`);
+
+// 이력 기능 도입 전에 접수된 신청은 현재 상태를 기준으로 1회만 소급 기록 (이력이 하나도 없는 신청만 대상)
+(function backfillHistory() {
+  const orphans = db.prepare(
+    `SELECT lr.*, e.display_name AS emp_name FROM leave_requests lr
+     JOIN employees e ON e.id = lr.employee_id
+     WHERE NOT EXISTS (SELECT 1 FROM leave_request_history h WHERE h.request_id = lr.id)`
+  ).all();
+  if (orphans.length === 0) return;
+
+  const insert = db.prepare(
+    `INSERT INTO leave_request_history (request_id, employee_id, action, actor_id, actor_name, days, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const adminName = db.prepare(`SELECT display_name FROM employees WHERE id = ?`);
+
+  const run = db.transaction(() => {
+    orphans.forEach(r => {
+      insert.run(r.id, r.employee_id, 'requested', r.employee_id, r.emp_name, r.days, '(이력 기능 도입 전 신청)', r.requested_at);
+      if (r.status !== 'pending') {
+        const actorIsAdmin = r.status === 'approved' || r.status === 'rejected';
+        const actor = actorIsAdmin && r.processed_by ? adminName.get(r.processed_by) : null;
+        insert.run(
+          r.id, r.employee_id, r.status,
+          actorIsAdmin ? r.processed_by : r.employee_id,
+          actorIsAdmin ? (actor ? actor.display_name : null) : r.emp_name,
+          r.days,
+          r.status === 'rejected' ? (r.reject_reason || null) : '(이력 기능 도입 전 처리)',
+          r.processed_at || r.requested_at
+        );
+      }
+    });
+  });
+  run();
+})();
 
 module.exports = db;

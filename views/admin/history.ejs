@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>신청이력 - MGACE 연차관리</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="navbar">
+    <div class="brand">MGACE 연차관리 · 관리자</div>
+    <nav>
+      <a href="/admin">대시보드</a>
+      <a href="/admin/employees">직원관리</a>
+      <a href="/admin/requests">연차승인</a>
+      <a href="/admin/history" class="active">신청이력</a>
+      <a href="/admin/promotion">연차촉진</a>
+    </nav>
+    <div class="user">
+      <%= emp.display_name %>님
+      <form method="POST" action="/logout"><button class="btn-outline btn-sm" type="submit">로그아웃</button></form>
+    </div>
+  </div>
+
+  <div class="container" style="max-width:1200px;">
+    <div class="card">
+      <h2>신청 · 승인 · 반려 이력</h2>
+      <p class="muted">연차 신청부터 승인/반려/취소까지의 처리 내역입니다. 선사용 신청은 <span class="badge badge-advance">선사용</span> 표시와 선사용 일수가 함께 기록됩니다.</p>
+
+      <form method="GET" action="/admin/history" class="row" style="align-items:flex-end;margin-bottom:16px;">
+        <div class="field" style="margin-bottom:0;">
+          <label>직원</label>
+          <select name="employee_id">
+            <option value="">전체</option>
+            <% employees.forEach(e => { %>
+              <option value="<%= e.id %>" <%= employeeId === e.id ? 'selected' : '' %>><%= e.display_name %><%= e.active ? '' : ' (퇴사)' %></option>
+            <% }) %>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:0;flex:0 0 auto;">
+          <label style="display:flex;align-items:center;gap:6px;height:38px;">
+            <input type="checkbox" name="advance" value="1" style="width:auto;margin:0;" <%= advanceOnly ? 'checked' : '' %>>
+            선사용 건만 보기
+          </label>
+        </div>
+        <div style="flex:0 0 auto;"><button type="submit">조회</button></div>
+      </form>
+
+      <table>
+        <thead>
+          <tr><th>일시</th><th>직원</th><th>처리</th><th>대상 신청</th><th>선사용</th><th>처리자</th><th>승인 후 잔여</th><th>비고</th></tr>
+        </thead>
+        <tbody>
+          <% history.forEach(h => { %>
+          <tr>
+            <td><%= fmtKST(h.created_at) %></td>
+            <td><%= h.emp_name %></td>
+            <td><span class="badge badge-<%= h.action === 'requested' ? 'pending' : h.action %>"><%= actionLabels[h.action] || h.action %></span></td>
+            <td>
+              <%= typeLabels[h.leave_type] || '연차' %>
+              <%= h.start_date === h.end_date ? h.start_date : h.start_date + ' ~ ' + h.end_date %>
+              (<%= h.days %>일)
+              <% if (h.detail) { %><br><span class="muted"><%= h.detail %></span><% } %>
+              <% if (h.action === 'requested' && h.reason) { %><br><span class="muted">사유: <%= h.reason %></span><% } %>
+            </td>
+            <td>
+              <% if (h.is_advance) { %><span class="badge badge-advance">선사용</span><% if (h.advance_days > 0) { %> <%= h.advance_days %>일<% } %><% } else { %>-<% } %>
+            </td>
+            <td><%= h.actor_name || '-' %></td>
+            <td><%= h.action === 'approved' && h.remaining_after !== null ? h.remaining_after + '일' : '-' %></td>
+            <td><%= h.note || '' %></td>
+          </tr>
+          <% }) %>
+          <% if (history.length === 0) { %>
+          <tr><td colspan="8" class="muted">조회된 이력이 없습니다.</td></tr>
+          <% } %>
+        </tbody>
+      </table>
+      <% if (history.length >= 500) { %><p class="muted">최근 500건까지만 표시됩니다. 직원을 선택하면 더 좁혀서 볼 수 있어요.</p><% } %>
+    </div>
+  </div>
+</body>
+</html>

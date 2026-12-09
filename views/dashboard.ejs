@@ -22,10 +22,17 @@
       <h2>연차 현황 (<%= balance.yearStart %> ~ <%= balance.yearEnd %>)</h2>
       <div class="grid">
         <div class="stat"><div class="num"><%= balance.entitlement %></div><div class="label">발생 연차</div></div>
-        <div class="stat"><div class="num"><%= balance.used %></div><div class="label">사용</div></div>
+        <div class="stat"><div class="num"><%= balance.usedRegular %></div><div class="label">일반 사용</div></div>
+        <div class="stat"><div class="num" style="color:var(--warn)"><%= balance.advanceTotal %></div><div class="label">선사용<% if (balance.carriedAdvance > 0) { %> (이월 <%= balance.carriedAdvance %> 포함)<% } %></div></div>
         <div class="stat"><div class="num"><%= balance.pending %></div><div class="label">승인 대기</div></div>
-        <div class="stat"><div class="num" style="color:var(--success)"><%= balance.remaining %></div><div class="label">잔여</div></div>
+        <div class="stat"><div class="num" style="color:<%= balance.remaining < 0 ? 'var(--danger)' : 'var(--success)' %>"><%= balance.remaining %></div><div class="label">잔여</div></div>
       </div>
+      <% if (balance.carriedAdvance > 0) { %>
+        <p class="muted" style="margin-bottom:0;">전년도 연차 선사용 <%= balance.carriedAdvance %>일이 올해 발생 연차에서 차감되었습니다.</p>
+      <% } %>
+      <% if (balance.remaining < 0) { %>
+        <p class="muted" style="margin-bottom:0;color:var(--danger);">발생 연차를 <%= Math.abs(balance.remaining) %>일 초과해 선사용 중입니다. 다음 연차 발생 시 차감됩니다.</p>
+      <% } %>
     </div>
 
     <div class="card">
@@ -124,6 +131,17 @@
           <p class="muted">1시간 단위로만 신청 가능하며, 1일 = 8시간 기준으로 자동 환산됩니다.</p>
         </div>
 
+        <div class="field" style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px;">
+          <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+            <input type="checkbox" name="is_advance" value="1" style="width:auto;margin:0;">
+            연차 선사용으로 신청 (아직 발생하지 않은 연차를 미리 사용)
+          </label>
+          <p class="muted" style="margin:6px 0 0;">
+            현재 선사용 없이 신청 가능한 잔여: <b><%= balance.available %>일</b>.
+            신청 일수가 이보다 많을 때만 체크하세요. 초과분은 선사용으로 기록되고, 관리자 승인 후 확정되며 다음 연차 발생 시 차감됩니다.
+          </p>
+        </div>
+
         <div class="field">
           <label>사유 (선택)</label>
           <textarea name="reason" rows="2" placeholder="예: 개인 사정"></textarea>
@@ -148,13 +166,19 @@
           <tr><th>종류</th><th>기간</th><th>일수</th><th>사유</th><th>상태</th><th></th></tr>
         </thead>
         <tbody>
-          <% const typeLabels = { full: '연차', half: '반차', quarter: '반반차', hourly: '시차' }; %>
           <% requests.forEach(r => { %>
           <tr>
-            <td><%= typeLabels[r.leave_type] || '연차' %><% if (r.detail) { %><br><span class="muted"><%= r.detail %></span><% } %></td>
+            <td>
+              <%= typeLabels[r.leave_type] || '연차' %>
+              <% if (r.is_advance) { %><span class="badge badge-advance">선사용</span><% } %>
+              <% if (r.detail) { %><br><span class="muted"><%= r.detail %></span><% } %>
+            </td>
             <td><%= r.start_date === r.end_date ? r.start_date : r.start_date + ' ~ ' + r.end_date %></td>
-            <td><%= r.days %>일</td>
-            <td><%= r.reason || '-' %></td>
+            <td>
+              <%= r.days %>일
+              <% if (r.is_advance && r.advance_days > 0) { %><br><span class="muted">선사용 <%= r.advance_days %>일<%= r.status === 'pending' ? ' (예정)' : '' %></span><% } %>
+            </td>
+            <td><%= r.reason || '-' %><% if (r.status === 'rejected' && r.reject_reason) { %><br><span class="muted">반려사유: <%= r.reject_reason %></span><% } %></td>
             <td><span class="badge badge-<%= r.status %>">
               <%= { pending: '대기중', approved: '승인', rejected: '반려', cancelled: '취소됨' }[r.status] %>
             </span></td>
@@ -169,6 +193,38 @@
           <% }) %>
           <% if (requests.length === 0) { %>
           <tr><td colspan="6" class="muted">신청 내역이 없습니다.</td></tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>처리 이력</h2>
+      <p class="muted">신청 · 승인 · 반려 · 취소 내역이 일시와 처리자와 함께 기록됩니다.</p>
+      <table>
+        <thead>
+          <tr><th>일시</th><th>처리</th><th>대상 신청</th><th>처리자</th><th>비고</th></tr>
+        </thead>
+        <tbody>
+          <% history.forEach(h => { %>
+          <tr>
+            <td><%= fmtKST(h.created_at) %></td>
+            <td><span class="badge badge-<%= h.action === 'requested' ? 'pending' : h.action %>"><%= actionLabels[h.action] || h.action %></span></td>
+            <td>
+              <%= typeLabels[h.leave_type] || '연차' %>
+              <%= h.start_date === h.end_date ? h.start_date : h.start_date + ' ~ ' + h.end_date %>
+              (<%= h.days %>일)
+              <% if (h.is_advance) { %><span class="badge badge-advance">선사용<% if (h.advance_days > 0) { %> <%= h.advance_days %>일<% } %></span><% } %>
+            </td>
+            <td><%= h.actor_name || '-' %></td>
+            <td>
+              <%= h.note || '' %>
+              <% if (h.action === 'approved' && h.remaining_after !== null) { %><span class="muted">승인 후 잔여 <%= h.remaining_after %>일</span><% } %>
+            </td>
+          </tr>
+          <% }) %>
+          <% if (history.length === 0) { %>
+          <tr><td colspan="5" class="muted">처리 이력이 없습니다.</td></tr>
           <% } %>
         </tbody>
       </table>

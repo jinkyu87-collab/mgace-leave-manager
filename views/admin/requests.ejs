@@ -12,6 +12,7 @@
       <a href="/admin">대시보드</a>
       <a href="/admin/employees">직원관리</a>
       <a href="/admin/requests" class="active">연차승인</a>
+      <a href="/admin/history">신청이력</a>
       <a href="/admin/promotion">연차촉진</a>
     </nav>
     <div class="user">
@@ -21,43 +22,70 @@
   </div>
 
   <div class="container">
+    <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
+    <% if (success) { %><div class="alert alert-success"><%= success %></div><% } %>
+
     <div class="card">
       <h2>연차 신청 목록</h2>
       <div style="margin-bottom:16px;">
         <a href="/admin/requests?status=pending" class="btn <%= status==='pending' ? '' : 'btn-outline' %> btn-sm">대기중</a>
         <a href="/admin/requests?status=approved" class="btn <%= status==='approved' ? '' : 'btn-outline' %> btn-sm">승인됨</a>
         <a href="/admin/requests?status=rejected" class="btn <%= status==='rejected' ? '' : 'btn-outline' %> btn-sm">반려됨</a>
+        <a href="/admin/history" class="btn btn-outline btn-sm" style="float:right;">전체 처리 이력 보기</a>
       </div>
       <table>
         <thead>
-          <tr><th>이름</th><th>부서</th><th>종류</th><th>기간</th><th>일수</th><th>사유</th><% if (status === 'pending') { %><th>처리</th><% } %></tr>
+          <tr>
+            <th>이름</th><th>부서</th><th>종류</th><th>기간</th><th>일수</th><th>사유</th>
+            <% if (status === 'pending') { %><th>현재 잔여</th><th>처리</th><% } else { %><th>처리일시</th><% } %>
+          </tr>
         </thead>
         <tbody>
-          <% const typeLabels = { full: '연차', half: '반차', quarter: '반반차', hourly: '시차' }; %>
           <% requests.forEach(r => { %>
           <tr>
             <td><%= r.display_name %></td>
             <td><%= r.department || '-' %></td>
-            <td><%= typeLabels[r.leave_type] || '연차' %><% if (r.detail) { %><br><span class="muted"><%= r.detail %></span><% } %></td>
+            <td>
+              <%= typeLabels[r.leave_type] || '연차' %>
+              <% if (r.is_advance) { %><span class="badge badge-advance">선사용</span><% } %>
+              <% if (r.detail) { %><br><span class="muted"><%= r.detail %></span><% } %>
+            </td>
             <td><%= r.start_date === r.end_date ? r.start_date : r.start_date + ' ~ ' + r.end_date %></td>
-            <td><%= r.days %>일</td>
-            <td><%= r.reason || '-' %></td>
+            <td>
+              <%= r.days %>일
+              <% if (status !== 'pending' && r.advance_days > 0) { %><br><span class="muted">선사용 <%= r.advance_days %>일</span><% } %>
+            </td>
+            <td><%= r.reason || '-' %><% if (status === 'rejected' && r.reject_reason) { %><br><span class="muted">반려사유: <%= r.reject_reason %></span><% } %></td>
+
             <% if (status === 'pending') { %>
             <td>
-              <form method="POST" action="/admin/requests/<%= r.id %>/approve" class="inline">
+              <%= r.available %>일
+              <% if (r.remainingNow < 0) { %><br><span class="muted" style="color:var(--danger)">선사용 초과 <%= Math.abs(r.remainingNow) %>일</span><% } %>
+              <% if (r.advanceIfApproved > 0) { %><br><span class="muted" style="color:var(--warn)">승인 시 선사용 <%= r.advanceIfApproved %>일</span><% } %>
+            </td>
+            <td>
+              <% const blocked = !r.is_advance && r.advanceIfApproved > 0; %>
+              <% if (blocked) { %>
+                <span class="muted" style="color:var(--danger)">잔여 부족 (선사용 신청 아님)</span><br>
+              <% } else { %>
+              <form method="POST" action="/admin/requests/<%= r.id %>/approve" class="inline"
+                <% if (r.advanceIfApproved > 0) { %>onsubmit="return confirm('<%= r.display_name %>님의 신청을 선사용 <%= r.advanceIfApproved %>일 포함하여 승인합니다. 계속할까요?');"<% } %>>
                 <button type="submit" class="btn-sm">승인</button>
               </form>
+              <% } %>
               <form method="POST" action="/admin/requests/<%= r.id %>/reject" class="inline"
-                onsubmit="return this.reject_reason.value = prompt('반려 사유를 입력하세요') || '';">
+                onsubmit="var v = prompt('반려 사유를 입력하세요 (취소하면 반려하지 않습니다)'); if (v === null) return false; this.reject_reason.value = v; return true;">
                 <input type="hidden" name="reject_reason">
                 <button type="submit" class="btn-sm btn-danger">반려</button>
               </form>
             </td>
+            <% } else { %>
+            <td><%= fmtKST(r.processed_at) %></td>
             <% } %>
           </tr>
           <% }) %>
           <% if (requests.length === 0) { %>
-          <tr><td colspan="7" class="muted">내역이 없습니다.</td></tr>
+          <tr><td colspan="8" class="muted">내역이 없습니다.</td></tr>
           <% } %>
         </tbody>
       </table>

@@ -17,8 +17,22 @@ app.use(session({
   cookie: { maxAge: 1000 * 60 * 60 * 8 }, // 8시간
 }));
 
+const { ACTION_LABELS } = require('./utils/history');
+
 app.use((req, res, next) => {
   res.locals.currentEmployee = req.session.employee || null;
+  // 화면 공통 헬퍼: DB(UTC) 시각을 한국 시간으로 표시
+  res.locals.fmtKST = (s) => {
+    if (!s) return '-';
+    const d = new Date(String(s).replace(' ', 'T') + 'Z');
+    if (isNaN(d)) return s;
+    return d.toLocaleString('ko-KR', {
+      timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    });
+  };
+  res.locals.actionLabels = ACTION_LABELS;
+  res.locals.typeLabels = { full: '연차', half: '반차', quarter: '반반차', hourly: '시차' };
   next();
 });
 

@@ -91,3 +91,4 @@ button:hover, .btn:hover { background: var(--primary-dark); }
 .login-card { width: 360px; }
 .login-card h1 { font-size: 20px; text-align: center; margin-bottom: 24px; }
 .muted { color: var(--muted); font-size: 13px; }
+.badge-advance { background: #ffedd5; color: #c2410c; margin-left: 4px; }
